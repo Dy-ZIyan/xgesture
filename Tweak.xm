@@ -1,14 +1,18 @@
-// 启用 X 手势 (XGesture)
+// 启用 X 手势 (XGesture) v1.1
 // 目标: iPhone 8 (A11) / iOS 16.7.16 / RootHide Dopamine
-// 功能: 禁用 Home 键物理响应(保留 Touch ID)、按下不震动、
-//       显示底部小白条、启用 iPhone X 上滑/多任务手势、隐藏"按下主屏幕按钮以解锁"提示
+//
+// v1.1 变更:
+//   - 移除 BSPlatform 的 homeButtonType 全局伪装
+//     (它让系统以为整台机是无 Home 键的 iPhone X, 所有尺寸按 5.8 寸 19.5:9 计算,
+//      但本机是 4.7 寸 16:9 → 红状态栏/锁屏比例变大/手电筒被挤出/键盘多一圈留白)
+//   - 移除 SBHomeHardwareButton 初始化改写 (实测未能消除按压震动)
+//   - 保留: 手势开关、小白条、隐藏锁屏"按下主屏幕按钮以解锁"
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
 // ---------------------------------------------------------------------------
 // 1) 启用 X 手势总开关
-//    hook 点来自开源实现 HomeGesture1315 (iOS 13-16 线验证)
 // ---------------------------------------------------------------------------
 %hook SBHomeGestureSettings
 - (bool)isHomeGestureEnabled {
@@ -26,34 +30,9 @@
 %end
 
 // ---------------------------------------------------------------------------
-// 3) 禁用 Home 键物理按压 + 不震动
-//    让 Home 硬件按钮以"无 Home 键设备"(homeButtonType = 2) 初始化,
-//    它既不触发返回主屏, 也不播放 Taptic 震动。
-//    Touch ID 是指纹传感器(独立于按键逻辑), 不受影响。
-// ---------------------------------------------------------------------------
-%hook SBHomeHardwareButton
-- (id)initWithScreenshotGestureRecognizer:(id)arg1 homeButtonType:(long long)arg2 buttonActions:(id)arg3 gestureRecognizerConfiguration:(id)arg4 {
-    return %orig(arg1, 2, arg3, arg4);
-}
-- (id)initWithScreenshotGestureRecognizer:(id)arg1 homeButtonType:(long long)arg2 {
-    return %orig(arg1, 2);
-}
-%end
-
-// ---------------------------------------------------------------------------
-// 4) 锁屏隐藏"按下主屏幕按钮以解锁"提示, 配合上滑解锁
+// 3) 锁屏隐藏"按下主屏幕按钮以解锁"提示, 配合上滑解锁
 // ---------------------------------------------------------------------------
 %hook SBDashBoardTeachableMomentsContainerViewController
 - (void)_updateTextLabel {
-}
-%end
-
-// ---------------------------------------------------------------------------
-// 5) 让系统整体认为本机无 Home 键 (锁屏/主屏走全面屏手势 UI)
-//    若装后出现异常, 优先注释掉这一段再试
-// ---------------------------------------------------------------------------
-%hook BSPlatform
-- (NSInteger)homeButtonType {
-    return 2;
 }
 %end
