@@ -1,40 +1,34 @@
-// 启用 X 手势 (XGesture) v1.3.1  —— 安全版
+// 启用 X 手势 (XGesture) v1.3.2  —— 探测 + 强行放行
 // 目标: iPhone 8 (A11) / iOS 16.7.16 / RootHide Dopamine
 //
-// v1.3.1 相对 v1.3 的唯一变化:
-//   ★ 彻底移除 Home 键禁用与震动拦截 ★
-//   原因: v1.3 先禁用了 Home 键, 但手势引擎并没有真的启动,
-//         导致用户失去退出应用的手段。这一版绝不再碰 Home 键。
+// 依据 v1.3.1 日志确认的事实:
+//   SBHomeGesturePanGestureRecognizer 已经创建, 并且以 type=44/57/8/45
+//   注册进了 SBSystemGestureManager (主屏/应用/锁屏/浮窗四套场景都注册了)。
+//   也就是说: 闸门已开、识别器已就位, 但上滑时它不响应。
 //
-//   保留: 三个手势闸门 + 识别器创建探针 + 控制中心让路 + 日志。
-//   目的: Home 键完全正常的前提下, 确认手势引擎到底卡在哪一步。
+// v1.3.2 因此只做两件事:
+//   1) 在"识别器是否开始"这一层埋探针, 记录 _shouldBegin / gestureRecognizerShouldBegin
+//      的真实返回值, 看系统到底拒绝在哪一步
+//   2) 同时把它强行放行 (return YES), 如果有效就一步到位
+//
+//   Home 键保持完全不禁用 (无任何破坏性操作)。
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
 static BOOL g_homeGestureReady = NO;
 
-#pragma mark - 日志
+#pragma mark - 日志 (每条限流, 防止刷爆)
 
-static void XGLog(NSString *fmt, ...) {
+static void XGLogRaw(NSString *msg) {
     @autoreleasepool {
-        va_list ap;
-        va_start(ap, fmt);
-        NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
-        va_end(ap);
-
-        NSString *line = [NSString stringWithFormat:@"[%@] %@\n",
-                          [NSDate date], msg];
+        NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], msg];
         NSFileManager *fm = [NSFileManager defaultManager];
         NSString *dir = @"/var/mobile/Library/Logs";
-        [fm createDirectoryAtPath:dir
-      withIntermediateDirectories:YES
-                       attributes:nil
-                            error:nil];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         NSString *path = [dir stringByAppendingPathComponent:@"xgesture.log"];
         if (![fm fileExistsAtPath:path]) {
-            [line writeToFile:path atomically:YES
-                     encoding:NSUTF8StringEncoding error:nil];
+            [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
         } else {
             NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
             [fh seekToEndOfFile];
@@ -44,12 +38,34 @@ static void XGLog(NSString *fmt, ...) {
     }
 }
 
-#pragma mark - 1) 手势闸门
+static void XGLog(NSString *fmt, ...) {
+    @autoreleasepool {
+        va_list ap;
+        va_start(ap, fmt);
+        NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
+        va_end(ap);
+        XGLogRaw(msg);
+    }
+}
+
+// 限流: 同一类日志最多记 N 次
+static BOOL XGLimited(const char *key, int limit) {
+    static NSMutableDictionary *counts = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ counts = [NSMutableDictionary new]; });
+    NSString *k = [NSString stringWithUTF8String:key];
+    @synchronized (counts) {
+        int c = [[counts objectForKey:k] intValue];
+        if (c >= limit) return NO;
+        [counts setObject:@(c + 1) forKey:k];
+        return YES;
+    }
+}
+
+#pragma mark - 1) 闸门 (保持)
 
 %hook SBHomeGestureSettings
 - (bool)isHomeGestureEnabled {
-    static int once = 0;
-    if (once < 3) { once++; XGLog(@"[gate] SBHomeGestureSettings.isHomeGestureEnabled"); }
     return YES;
 }
 %end
@@ -61,64 +77,95 @@ static void XGLog(NSString *fmt, ...) {
 %end
 
 %hook SBHomeGestureInteraction
-- (id)initWithSystemGestureManager:(id)arg1 delegate:(id)arg2 {
-    XGLog(@"[ok] SBHomeGestureInteraction INIT");
-    return %orig;
-}
 - (bool)isEnabled {
-    static int once = 0;
-    if (once < 3) { once++; XGLog(@"[gate] SBHomeGestureInteraction.isEnabled"); }
     return YES;
 }
 %end
 
 %hook SBSystemGestureManager
-- (void)addGestureRecognizer:(id)arg1 withType:(unsigned long long)arg2 {
-    XGLog(@"[sys] add %@ type=%llu", NSStringFromClass([arg1 class]), arg2);
-    %orig;
-}
 - (bool)_shouldEnableSystemGestureWithType:(unsigned long long)arg1 {
     return YES;
 }
 %end
 
-#pragma mark - 2) 识别器创建探针
+#pragma mark - 2) 识别器: 记录 + 强行放行
 
 %hook SBHomeGesturePanGestureRecognizer
 
 + (id)homeGesturePanGestureRecognizerWithTarget:(id)arg1 action:(SEL)arg2 {
     g_homeGestureReady = YES;
-    XGLog(@"[OK] pan recognizer CREATED (factory)");
     return %orig;
 }
 
 - (id)initWithTarget:(id)arg1 action:(SEL)arg2 type:(long long)arg3 options:(unsigned long long)arg4 {
     id r = %orig;
     g_homeGestureReady = YES;
-    XGLog(@"[OK] pan recognizer init type=%lld", arg3);
+    if (XGLimited("pan_init", 6)) {
+        unsigned long long e = 999;
+        if ([r respondsToSelector:@selector(edges)]) {
+            e = (unsigned long long)[r edges];
+        }
+        XGLog(@"[pan] init type=%lld edges=%llu  (1=bottom 2=top 4=left 8=right)", arg3, e);
+    }
     return r;
 }
 
-%end
-
-#pragma mark - 3) 控制中心让路 (只有手势识别器真的创建后才让)
-
-%hook SBGrabberTongue
-
-- (bool)_shouldReceiveTouch:(id)arg1 {
-    if (g_homeGestureReady) {
-        CGPoint p = [arg1 locationInView:nil];
-        CGFloat w = [UIScreen mainScreen].bounds.size.width;
-        if (w > 0 && p.x > w * 0.22 && p.x < w * 0.78) {
-            return NO;
+// 关键: 系统在这里判断"这次上滑要不要响应"
+- (bool)_shouldBegin {
+    bool orig = %orig;
+    if (XGLimited("shouldBegin", 10)) {
+        if (orig) {
+            XGLog(@"[pan] _shouldBegin = %d (orig allowed)", orig);
+        } else {
+            XGLog(@"[pan] _shouldBegin = %d (orig BLOCKED -> forcing YES)", orig);
         }
     }
-    return %orig;
+    return YES;
 }
 
 %end
 
-#pragma mark - 4) 锁屏隐藏"按下主屏幕按钮以解锁"
+#pragma mark - 3) 交互层: 记录手势是否被接住
+
+%hook SBHomeGestureInteraction
+
+- (bool)gestureRecognizerShouldBegin:(id)arg1 {
+    bool orig = %orig;
+    if (XGLimited("grShouldBegin", 10)) {
+        if (orig) {
+            XGLog(@"[interaction] gestureRecognizerShouldBegin = %d", orig);
+        } else {
+            XGLog(@"[interaction] gestureRecognizerShouldBegin = %d (BLOCKED -> forcing YES)", orig);
+        }
+    }
+    return YES;
+}
+
+- (void)_handleGestureRecognizer:(id)arg1 {
+    if (XGLimited("handleGR", 10)) {
+        XGLog(@"[interaction] _handleGestureRecognizer %@", NSStringFromClass([arg1 class]));
+    }
+    %orig;
+}
+
+%end
+
+#pragma mark - 4) 手势管理器: 记录它把这次手势归成什么类型
+
+%hook SBFluidSwitcherGestureManager
+
+- (long long)_gestureTypeForGestureRecognizer:(id)arg1 {
+    long long t = %orig;
+    if (XGLimited("gestureType", 12)) {
+        XGLog(@"[manager] gestureType(%@) = %lld",
+              NSStringFromClass([arg1 class]), t);
+    }
+    return t;
+}
+
+%end
+
+#pragma mark - 5) 锁屏隐藏"按下主屏幕按钮以解锁"
 
 %hook SBDashBoardTeachableMomentsContainerViewController
 - (void)_updateTextLabel {
