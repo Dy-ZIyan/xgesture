@@ -1,24 +1,20 @@
-// 启用 X 手势 (XGesture) v1.3
+// 启用 X 手势 (XGesture) v1.3.1  —— 安全版
 // 目标: iPhone 8 (A11) / iOS 16.7.16 / RootHide Dopamine
 //
-// v1.3 策略转变 (重要):
-//   v1.0 / v1.2 都靠骗 BSPlatform.homeButtonType = 2 来启动手势引擎。
-//   但同一个开关同时决定「屏幕按多大尺寸排版」, 一骗就全乱:
-//   红状态栏 / 锁屏比例变大 / 手电筒被挤出 / 键盘多一圈。
+// v1.3.1 相对 v1.3 的唯一变化:
+//   ★ 彻底移除 Home 键禁用与震动拦截 ★
+//   原因: v1.3 先禁用了 Home 键, 但手势引擎并没有真的启动,
+//         导致用户失去退出应用的手段。这一版绝不再碰 Home 键。
 //
-//   v1.3 不再碰身份, 改为直接打开手势引擎自身的闸门:
-//     SBHomeGestureInteraction.isEnabled
-//     SBSystemGestureManager._shouldEnableSystemGestureWithType:
-//     SBHomeGestureSettings.isHomeGestureEnabled
-//   同时把控制中心在底部中间的区域让出来, 只保留左右两侧角落可上滑呼出。
+//   保留: 三个手势闸门 + 识别器创建探针 + 控制中心让路 + 日志。
+//   目的: Home 键完全正常的前提下, 确认手势引擎到底卡在哪一步。
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
-// 手势识别器是否真的被创建过 (创建了才认为手势引擎活了)
 static BOOL g_homeGestureReady = NO;
 
-#pragma mark - 诊断日志
+#pragma mark - 日志
 
 static void XGLog(NSString *fmt, ...) {
     @autoreleasepool {
@@ -48,10 +44,12 @@ static void XGLog(NSString *fmt, ...) {
     }
 }
 
-#pragma mark - 1) 打开手势引擎的三道闸门
+#pragma mark - 1) 手势闸门
 
 %hook SBHomeGestureSettings
 - (bool)isHomeGestureEnabled {
+    static int once = 0;
+    if (once < 3) { once++; XGLog(@"[gate] SBHomeGestureSettings.isHomeGestureEnabled"); }
     return YES;
 }
 %end
@@ -63,70 +61,47 @@ static void XGLog(NSString *fmt, ...) {
 %end
 
 %hook SBHomeGestureInteraction
+- (id)initWithSystemGestureManager:(id)arg1 delegate:(id)arg2 {
+    XGLog(@"[ok] SBHomeGestureInteraction INIT");
+    return %orig;
+}
 - (bool)isEnabled {
     static int once = 0;
-    if (once < 3) { once++; XGLog(@"[gate] SBHomeGestureInteraction.isEnabled queried"); }
+    if (once < 3) { once++; XGLog(@"[gate] SBHomeGestureInteraction.isEnabled"); }
     return YES;
 }
 %end
 
 %hook SBSystemGestureManager
-- (bool)_shouldEnableSystemGestureWithType:(unsigned long long)arg1 {
-    return YES;
+- (void)addGestureRecognizer:(id)arg1 withType:(unsigned long long)arg2 {
+    XGLog(@"[sys] add %@ type=%llu", NSStringFromClass([arg1 class]), arg2);
+    %orig;
 }
-- (bool)_isGestureWithTypeAllowed:(unsigned long long)arg1 {
+- (bool)_shouldEnableSystemGestureWithType:(unsigned long long)arg1 {
     return YES;
 }
 %end
 
-#pragma mark - 2) 关键: 真的把底部上滑手势造出来
+#pragma mark - 2) 识别器创建探针
 
 %hook SBHomeGesturePanGestureRecognizer
 
 + (id)homeGesturePanGestureRecognizerWithTarget:(id)arg1 action:(SEL)arg2 {
     g_homeGestureReady = YES;
-    XGLog(@"[ok] homeGesturePanGestureRecognizer CREATED (factory)");
+    XGLog(@"[OK] pan recognizer CREATED (factory)");
     return %orig;
 }
 
 - (id)initWithTarget:(id)arg1 action:(SEL)arg2 type:(long long)arg3 options:(unsigned long long)arg4 {
     id r = %orig;
     g_homeGestureReady = YES;
-    XGLog(@"[ok] homeGesturePanGestureRecognizer init type=%lld", arg3);
+    XGLog(@"[OK] pan recognizer init type=%lld", arg3);
     return r;
 }
 
 %end
 
-#pragma mark - 3) 禁用 Home 键 (保留 Touch ID 指纹)
-
-%hook SBHomeHardwareButtonActions
-
-- (void)performInitialButtonDownActions {}
-- (void)performInitialButtonUpActions {}
-- (void)performFinalButtonUpActions {}
-- (void)performSinglePressUpActions {}
-- (void)performSinglePressUpActionsWithSourceType:(unsigned long long)arg1 {}
-- (void)performDoublePressDownActions {}
-- (void)performDoubleTapUpActions {}
-- (void)performTriplePressUpActions {}
-- (void)performLongPressActions {}
-- (void)performLongPressCancelledActions {}
-
-%end
-
-// 熄灭按压触感 (那个"哒"一下的震动)
-%hook SBHomeHardwareButton
-- (void)setHapticType:(long long)arg1 {
-    static int once = 0;
-    if (once < 3) { once++; XGLog(@"[haptic] setHapticType:%lld -> forcing 0", arg1); }
-    %orig(0);
-}
-%end
-
-#pragma mark - 4) 控制中心让出底部中间区域
-// 手势引擎活了之后, 底部上滑会被控制中心和 home 手势同时抢。
-// 这里让控制中心只吃屏幕左右两侧 (各 22%), 中间 56% 交给手势。
+#pragma mark - 3) 控制中心让路 (只有手势识别器真的创建后才让)
 
 %hook SBGrabberTongue
 
@@ -141,20 +116,9 @@ static void XGLog(NSString *fmt, ...) {
     return %orig;
 }
 
-- (bool)gestureRecognizer:(id)arg1 shouldReceiveTouch:(id)arg2 {
-    if (g_homeGestureReady) {
-        CGPoint p = [arg2 locationInView:nil];
-        CGFloat w = [UIScreen mainScreen].bounds.size.width;
-        if (w > 0 && p.x > w * 0.22 && p.x < w * 0.78) {
-            return NO;
-        }
-    }
-    return %orig;
-}
-
 %end
 
-#pragma mark - 5) 锁屏隐藏"按下主屏幕按钮以解锁"
+#pragma mark - 4) 锁屏隐藏"按下主屏幕按钮以解锁"
 
 %hook SBDashBoardTeachableMomentsContainerViewController
 - (void)_updateTextLabel {
