@@ -7,23 +7,25 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install roothide Theos
+      - name: Install roothide Theos (Linux)
         run: |
           bash -c "$(curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos)"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "PATH=$HOME/theos/bin:$PATH" >> "$GITHUB_ENV"
 
       - name: Build package
-        env:
-          THEOS: ${{ github.workspace }}/../theos
         run: |
-          export THEOS="$HOME/theos"
-          make clean
+          make clean || true
           make package FINALPACKAGE=1
-        working-directory: .
+
+      - name: List output
+        if: always()
+        run: ls -la packages || true
 
       - name: Upload .deb
         uses: actions/upload-artifact@v4
@@ -31,7 +33,3 @@ jobs:
           name: XGesture-deb
           path: packages/*.deb
           if-no-files-found: error
-
-      - name: List output
-        if: always()
-        run: ls -la packages || true
