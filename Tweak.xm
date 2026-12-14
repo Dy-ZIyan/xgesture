@@ -16,6 +16,20 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
+// 私有类的前置声明: 编译器看不到这些私有头文件, 不声明就没法认 setter 的选择器
+@interface BKSButtonHapticsDefinition : NSObject <NSCoding>
+- (void)setClickHapticAssetType:(long long)arg1;
+- (long long)clickHapticAssetType;
+- (void)setRepresentsHomeButton:(BOOL)arg1;
+- (id)initWithCoder:(NSCoder *)arg1;
+@end
+
+@interface BKSButtonHapticsController : NSObject
++ (id)sharedInstance;
+- (void)applyDefinitions:(id)arg1;
+@end
+
+
 #pragma mark - 1) 底部小白条
 
 %hook SBFHomeGrabberSettings
