@@ -1,6 +1,6 @@
 TARGET = iphone:clang:latest:15.0
 ARCHS = arm64
-INSTALL_TARGET_PROCESSES = SpringBoard
+INSTALL_TARGET_PROCESSES = SpringBoard backboardd
 
 # RootHide 打包方案 (与 Dopamine RootHide 环境匹配)
 export THEOS_PACKAGE_SCHEME = roothide
