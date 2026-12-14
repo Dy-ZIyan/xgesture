@@ -1,8 +1,8 @@
 Package: com.dsh.xgesture
 Name: 小白条与禁 Home 键
-Version: 2.1.0
+Version: 2.2.0
 Architecture: iphoneos-arm64
-Description: 显示 iPhone X 风格的底部小白条，禁用 Home 键并关闭其按压震动（Touch ID 指纹不受影响）。不做手势、不改分辨率、不改控制中心。安装前请先打开辅助触控以便回桌面。
+Description: 显示 iPhone X 风格的底部小白条，禁用 Home 键并关闭其按压震动（Touch ID 指纹不受影响）。震动拦截在 backboardd 层。不做手势、不改分辨率、不改控制中心。安装前请先打开辅助触控以便回桌面。
 Maintainer: dsh
 Author: dsh
 Section: Tweaks
