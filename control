@@ -1,8 +1,8 @@
 Package: com.dsh.xgesture
-Name: 启用 X 手势
-Version: 1.3.2
+Name: 底部小白条
+Version: 2.0.0
 Architecture: iphoneos-arm64
-Description: 在 iPhone 8 上禁用 Home 键(保留指纹)、取消按压震动、显示小白条并启用类似 iPhone X 的上滑与多任务手势。
+Description: 仅显示 iPhone X 风格的底部小白条。不禁用 Home 键、不改手势引擎、不改控制中心、不改分辨率，可与任意仿 X 手势插件共存，可随时卸载。
 Maintainer: dsh
 Author: dsh
 Section: Tweaks
